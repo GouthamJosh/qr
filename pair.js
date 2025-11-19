@@ -6,11 +6,15 @@ import pn from 'awesome-phonenumber';
 
 const router = express.Router();
 
-// Ensure the session directory exists
+// Ensure the session directory exists and handle file removal with logging
 function removeFile(FilePath) {
     try {
-        if (!fs.existsSync(FilePath)) return false;
+        if (!fs.existsSync(FilePath)) {
+            console.log(`File path does not exist: ${FilePath}`);
+            return false;
+        }
         fs.rmSync(FilePath, { recursive: true, force: true });
+        console.log(`Successfully removed: ${FilePath}`);
     } catch (e) {
         console.error('Error removing file:', e);
     }
@@ -20,28 +24,38 @@ router.get('/', async (req, res) => {
     let num = req.query.number;
     let dirs = './' + (num || `session`);
 
+    console.log(`Starting pairing process for number: ${num}`);
+
     // Remove existing session if present
     await removeFile(dirs);
 
     // Clean the phone number - remove any non-digit characters
     num = num.replace(/[^0-9]/g, '');
+    console.log(`Cleaned number: ${num}`);
 
     // Validate the phone number using awesome-phonenumber
     const phone = pn('+' + num);
     if (!phone.isValid()) {
+        console.error(`Invalid phone number: ${num}`);
         if (!res.headersSent) {
-            return res.status(400).send({ code: 'Invalid phone number. Please enter your full international number (e.g., 15551234567 for US, 447911123456 for UK, 84987654321 for Vietnam, etc.) without + or spaces.' });
+            return res.status(400).send({ 
+                code: 'Invalid phone number. Please enter your full international number (e.g., 15551234567 for US, 447911123456 for UK, 84987654321 for Vietnam, etc.) without + or spaces.' 
+            });
         }
         return;
     }
+
     // Use the international number format (E.164, without '+')
     num = phone.getNumber('e164').replace('+', '');
+    console.log(`Validated and formatted number: ${num}`);
 
     async function initiateSession() {
         const { state, saveCreds } = await useMultiFileAuthState(dirs);
 
         try {
             const { version, isLatest } = await fetchLatestBaileysVersion();
+            console.log(`Using Baileys version: ${version}, isLatest: ${isLatest}`);
+
             let KnightBot = makeWASocket({
                 version,
                 auth: {
@@ -62,13 +76,18 @@ router.get('/', async (req, res) => {
 
             KnightBot.ev.on('connection.update', async (update) => {
                 const { connection, lastDisconnect, isNewLogin, isOnline } = update;
+                console.log(`Connection update: ${connection}, isNewLogin: ${isNewLogin}, isOnline: ${isOnline}`);
 
                 if (connection === 'open') {
                     console.log("✅ Connected successfully!");
-                    console.log("📱 Sending session file to user...");
-                    
+                    console.log("📱 Preparing to send session file to user...");
+
                     try {
+                        // Wait a bit to ensure connection is stable
+                        await delay(2000);
+
                         const sessionKnight = fs.readFileSync(dirs + '/creds.json');
+                        console.log("📄 Session file read successfully");
 
                         // Send session file to user
                         const userJid = jidNormalizedUser(num + '@s.whatsapp.net');
@@ -77,7 +96,7 @@ router.get('/', async (req, res) => {
                             mimetype: 'application/json',
                             fileName: 'creds.json'
                         });
-                        console.log("📄 Session file sent successfully");
+                        console.log("📄 Session file sent successfully to:", userJid);
 
                         // Send video thumbnail with caption
                         await KnightBot.sendMessage(userJid, {
@@ -86,28 +105,22 @@ router.get('/', async (req, res) => {
                         });
                         console.log("🎬 Video guide sent successfully");
 
-                        // Send warning message
+                        // Send warning message with instructions for linking
                         await KnightBot.sendMessage(userJid, {
-                            text: `⚠️Do not share this file with anybody⚠️\n 
-┌┤✑  Thanks for using KUTTUBOT -MD
-│└────────────┈ ⳹        
-│©2025 Gᴏᴜᴛʜᴀᴍ Jᴏsʜ 么
-└─────────────────┈ ⳹\n\n`
+                            text: `⚠️ Do not share this file with anybody! ⚠️\n\n📋 **To link your device:**\n1. Download the 'creds.json' file from this message.\n2. Place it in your bot's session folder.\n3. Restart your bot to authenticate.\n\nIf linking fails, ensure WhatsApp allows file downloads and try again.\n\n┌┤✑  Thanks for using KUTTUBOT -MD\n│└────────────┈ ⳹        \n│©2025 Gᴏᴜᴛʜᴀᴍ Jᴏsʜ 么\n└─────────────────┈ ⳹\n\n`
                         });
-                        console.log("⚠️ Warning message sent successfully");
+                        console.log("⚠️ Warning and instructions sent successfully");
 
-                        // Clean up session after use
+                        // Wait before cleanup to allow device processing
+                        await delay(5000);
                         console.log("🧹 Cleaning up session...");
-                        await delay(1000);
                         removeFile(dirs);
                         console.log("✅ Session cleaned up successfully");
                         console.log("🎉 Process completed successfully!");
-                        // Do not exit the process, just finish gracefully
                     } catch (error) {
                         console.error("❌ Error sending messages:", error);
                         // Still clean up session even if sending fails
                         removeFile(dirs);
-                        // Do not exit the process, just finish gracefully
                     }
                 }
 
@@ -121,6 +134,7 @@ router.get('/', async (req, res) => {
 
                 if (connection === 'close') {
                     const statusCode = lastDisconnect?.error?.output?.statusCode;
+                    console.log(`Connection closed with status: ${statusCode}`);
 
                     if (statusCode === 401) {
                         console.log("❌ Logged out from WhatsApp. Need to generate new pair code.");
@@ -132,6 +146,7 @@ router.get('/', async (req, res) => {
             });
 
             if (!KnightBot.authState.creds.registered) {
+                console.log("Requesting pairing code...");
                 await delay(3000); // Wait 3 seconds before requesting pairing code
                 num = num.replace(/[^\d+]/g, '');
                 if (num.startsWith('+')) num = num.substring(1);
@@ -139,8 +154,8 @@ router.get('/', async (req, res) => {
                 try {
                     let code = await KnightBot.requestPairingCode(num);
                     code = code?.match(/.{1,4}/g)?.join('-') || code;
+                    console.log(`Pairing code generated: ${code} for number: ${num}`);
                     if (!res.headersSent) {
-                        console.log({ num, code });
                         await res.send({ code });
                     }
                 } catch (error) {
@@ -163,7 +178,7 @@ router.get('/', async (req, res) => {
     await initiateSession();
 });
 
-// Global uncaught exception handler
+// Global uncaught exception handler (enhanced with more logging)
 process.on('uncaughtException', (err) => {
     let e = String(err);
     if (e.includes("conflict")) return;
