@@ -8,11 +8,15 @@ import qrcodeTerminal from 'qrcode-terminal';
 
 const router = express.Router();
 
-// Function to remove files or directories
+// Function to remove files or directories with logging
 function removeFile(FilePath) {
     try {
-        if (!fs.existsSync(FilePath)) return false;
+        if (!fs.existsSync(FilePath)) {
+            console.log(`File path does not exist: ${FilePath}`);
+            return false;
+        }
         fs.rmSync(FilePath, { recursive: true, force: true });
+        console.log(`Successfully removed: ${FilePath}`);
         return true;
     } catch (e) {
         console.error('Error removing file:', e);
@@ -24,25 +28,31 @@ router.get('/', async (req, res) => {
     // Generate unique session for each request to avoid conflicts
     const sessionId = Date.now().toString() + Math.random().toString(36).substr(2, 9);
     const dirs = `./qr_sessions/session_${sessionId}`;
+    console.log(`Starting QR session: ${sessionId}`);
 
     // Ensure qr_sessions directory exists
     if (!fs.existsSync('./qr_sessions')) {
         fs.mkdirSync('./qr_sessions', { recursive: true });
+        console.log('Created qr_sessions directory');
     }
 
     async function initiateSession() {
         // ✅ PERMANENT FIX: Create the session folder before anything
-        if (!fs.existsSync(dirs)) fs.mkdirSync(dirs, { recursive: true });
+        if (!fs.existsSync(dirs)) {
+            fs.mkdirSync(dirs, { recursive: true });
+            console.log(`Created session directory: ${dirs}`);
+        }
 
         const { state, saveCreds } = await useMultiFileAuthState(dirs);
 
         try {
             const { version, isLatest } = await fetchLatestBaileysVersion();
+            console.log(`Using Baileys version: ${version}, isLatest: ${isLatest}`);
             
             let qrGenerated = false;
             let responseSent = false;
 
-            // QR Code handling logic
+            // QR Code handling logic with enhanced logging
             const handleQRCode = async (qr) => {
                 if (qrGenerated || responseSent) return;
                 
@@ -53,8 +63,8 @@ router.get('/', async (req, res) => {
                 console.log('2. Go to Settings > Linked Devices');
                 console.log('3. Tap "Link a Device"');
                 console.log('4. Scan the QR code below');
-                // Display QR in terminal
-                //qrcodeTerminal.generate(qr, { small: true });
+                // Display QR in terminal (commented out as per your code)
+                // qrcodeTerminal.generate(qr, { small: true });
                 try {
                     // Generate QR code as data URL
                     const qrDataURL = await QRCode.toDataURL(qr, {
@@ -70,7 +80,7 @@ router.get('/', async (req, res) => {
 
                     if (!responseSent) {
                         responseSent = true;
-                        console.log('QR Code generated successfully');
+                        console.log('QR Code generated and sent to client successfully');
                         await res.send({ 
                             qr: qrDataURL, 
                             message: 'QR Code Generated! Scan it with your WhatsApp app.',
@@ -114,10 +124,10 @@ router.get('/', async (req, res) => {
             let reconnectAttempts = 0;
             const maxReconnectAttempts = 3;
 
-            // Connection event handler function
+            // Connection event handler function with enhanced logging
             const handleConnectionUpdate = async (update) => {
                 const { connection, lastDisconnect, qr } = update;
-                console.log(`🔄 Connection update: ${connection || 'undefined'}`);
+                console.log(`🔄 Connection update: ${connection || ''}`);
 
                 if (qr && !qrGenerated) {
                     await handleQRCode(qr);
@@ -128,12 +138,13 @@ router.get('/', async (req, res) => {
                     console.log('💾 Session saved to:', dirs);
                     reconnectAttempts = 0; // Reset reconnect attempts on successful connection
                     
-                    // Send session file to user 
+                    // Send session file to user with delays and logging
                     try {
-                        
+                        await delay(2000); // Wait for stability
                         
                         // Read the session file
                         const sessionKnight = fs.readFileSync(dirs + '/creds.json');
+                        console.log('📄 Session file read successfully');
                         
                         // Get the user's JID from the session
                         const userJid = Object.keys(sock.authState.creds.me || {}).length > 0 
@@ -156,14 +167,11 @@ router.get('/', async (req, res) => {
                             });
                             console.log("🎬 Video guide sent successfully");
                             
-                            // Send warning message
+                            // Send warning message with linking instructions
                             await sock.sendMessage(userJid, {
-                                text: `⚠️Do not share this file with anybody⚠️\n 
-┌┤✑  Thanks for using Kuttubot
-│└────────────┈ ⳹        
-│©2025 Gᴏᴜᴛʜᴀᴍ Jᴏsʜ 么
-└─────────────────┈ ⳹\n\n`
+                                text: `⚠️ Do not share this file with anybody! ⚠️\n\n📋 **To link your device/bot:**\n1. Download the 'creds.json' file from this message.\n2. Place it in your bot's session folder.\n3. Restart your bot to authenticate.\n\nIf linking fails, ensure WhatsApp allows downloads and the file is complete.\n\n┌┤✑  Thanks for using Kuttubot\n│└────────────┈ ⳹        \n│©2025 Gᴏᴜᴛʜᴀᴍ Jᴏsʜ 么\n└─────────────────┈ ⳹\n\n`
                             });
+                            console.log("⚠️ Warning and instructions sent successfully");
                         } else {
                             console.log("❌ Could not determine user JID to send session file");
                         }
@@ -230,14 +238,15 @@ router.get('/', async (req, res) => {
 
             sock.ev.on('creds.update', saveCreds);
 
-            // Set a timeout to clean up if no QR is generated
+            // Set a timeout to clean up if no QR is generated (increased to 60 seconds)
             setTimeout(() => {
                 if (!responseSent) {
                     responseSent = true;
+                    console.log('⏰ QR generation timeout reached');
                     res.status(408).send({ code: 'QR generation timeout' });
                     removeFile(dirs);
                 }
-            }, 30000); // 30 second timeout
+            }, 60000); // 60 second timeout
 
         } catch (err) {
             console.error('Error initializing session:', err);
@@ -251,7 +260,7 @@ router.get('/', async (req, res) => {
     await initiateSession();
 });
 
-// Global uncaught exception handler
+// Global uncaught exception handler (enhanced with more logging)
 process.on('uncaughtException', (err) => {
     let e = String(err);
     if (e.includes("conflict")) return;
