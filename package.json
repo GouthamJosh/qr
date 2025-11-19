@@ -1,4 +1,4 @@
-{
+// {
   "name": "kuttu-bot",
   "version": "1.0.0",
   "description": "Kuttu Bot - WhatsApp Pair Code Generator",
@@ -9,19 +9,22 @@
   },
   "scripts": {
     "start": "node index.js",
+    "dev": "nodemon index.js",  // Added for easier local development/testing (install nodemon globally if needed: npm install -g nodemon)
     "build": "echo 'No build step required'"
   },
   "author": "Gᴏᴜᴛʜᴀᴍ Jᴏsʜ 么",
   "license": "ISC",
   "dependencies": {
-    "@whiskeysockets/baileys": "^6.7.18",
-    "awesome-phonenumber": "7.2.0",
+    "@whiskeysockets/baileys": "^6.7.19",  // Updated to latest stable version for better session/linking reliability
+    "awesome-phonenumber": "^7.2.0",  // Minor update for consistency
     "body-parser": "^1.20.3",
+    "cors": "^2.8.5",  // Added for CORS support in pairing (prevents cross-origin linking issues)
     "express": "^4.21.2",
+    "express-rate-limit": "^7.4.1",  // Added for rate limiting to prevent abuse during pairing
     "megajs": "^1.3.9",
     "path": "^0.12.7",
-    "phone": "3.1.55",
-    "pino": "9.5.0",
+    "phone": "^3.1.55",
+    "pino": "^9.5.0",
     "qrcode": "^1.5.4",
     "qrcode-terminal": "^0.12.0"
   }
