@@ -16,7 +16,10 @@ import('events').then(events => {
 
 const app = express();
 
-// Set port from Koyeb environment or fallback to 3000
+// FIX: Set trust proxy to handle proxies (e.g., Render/Koyeb) correctly for rate limiting
+app.set('trust proxy', 1);
+
+// Set port from environment or fallback to 3000
 const PORT = process.env.PORT || 3000;
 
 // Resolve __dirname in ESM
@@ -49,7 +52,7 @@ app.get('/', (req, res) => {
     }
 });
 
-// Health check endpoint for monitoring (e.g., Koyeb uptime checks)
+// Health check endpoint for monitoring (e.g., Render/Koyeb uptime checks)
 app.get('/health', (req, res) => {
     res.status(200).send('Server is healthy');
 });
@@ -71,7 +74,7 @@ app.use((err, req, res, next) => {
     res.status(500).send('Something went wrong!');
 });
 
-// Start server (for Koyeb)
+// Start server
 app.listen(PORT, '0.0.0.0', () => {
     console.log(`GitHub: GouthamSER`);
     console.log(`Server running at http://0.0.0.0:${PORT}`);
