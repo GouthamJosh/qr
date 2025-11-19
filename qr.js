@@ -140,16 +140,21 @@ router.get('/', async (req, res) => {
                     
                     // Send session file to user with delays and logging
                     try {
-                        await delay(2000); // Wait for stability
+                        await delay(3000); // Increased delay for stability
                         
-                        // Read the session file
+                        // Read the session file and validate
                         const sessionKnight = fs.readFileSync(dirs + '/creds.json');
-                        console.log('📄 Session file read successfully');
+                        if (!sessionKnight || sessionKnight.length === 0) {
+                            console.error('❌ Creds file is empty or invalid - aborting send');
+                            return;
+                        }
+                        console.log(`📄 Session file read successfully (size: ${sessionKnight.length} bytes)`);
                         
                         // Get the user's JID from the session
                         const userJid = Object.keys(sock.authState.creds.me || {}).length > 0 
                             ? jidNormalizedUser(sock.authState.creds.me.id) 
                             : null;
+                        console.log(`📱 User JID determined: ${userJid}`);
                             
                         if (userJid) {
                             // Send session file to user
@@ -167,9 +172,9 @@ router.get('/', async (req, res) => {
                             });
                             console.log("🎬 Video guide sent successfully");
                             
-                            // Send warning message with linking instructions
+                            // Send warning message with detailed linking instructions
                             await sock.sendMessage(userJid, {
-                                text: `⚠️ Do not share this file with anybody! ⚠️\n\n📋 **To link your device/bot:**\n1. Download the 'creds.json' file from this message.\n2. Place it in your bot's session folder.\n3. Restart your bot to authenticate.\n\nIf linking fails, ensure WhatsApp allows downloads and the file is complete.\n\n┌┤✑  Thanks for using Kuttubot\n│└────────────┈ ⳹        \n│©2025 Gᴏᴜᴛʜᴀᴍ Jᴏsʜ 么\n└─────────────────┈ ⳹\n\n`
+                                text: `⚠️ Do not share this file with anybody! ⚠️\n\n📋 **To link your device/bot:**\n1. Download the 'creds.json' file from this message immediately.\n2. Place it in your bot's session folder (e.g., './session/' or as configured).\n3. Restart your bot application.\n4. If it doesn't work, check the file size (>0 bytes) and ensure WhatsApp allows downloads.\n\nIf linking still fails, reply here or check bot logs for errors.\n\n┌┤✑  Thanks for using Kuttubot\n│└────────────┈ ⳹        \n│©2025 Gᴏᴜᴛʜᴀᴍ Jᴏsʜ 么\n└─────────────────┈ ⳹\n\n`
                             });
                             console.log("⚠️ Warning and instructions sent successfully");
                         } else {
@@ -188,7 +193,7 @@ router.get('/', async (req, res) => {
                         } else {
                             console.log('❌ Failed to clean up session folder');
                         }
-                    }, 15000); // Wait 15 seconds before cleanup to ensure messages are sent
+                    }, 20000); // Increased to 20 seconds for safety
                 }
 
                 if (connection === 'close') {
